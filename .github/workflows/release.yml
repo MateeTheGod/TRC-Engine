@@ -1,0 +1,38 @@
+name: Publish signed Windows packages
+on:
+  push:
+    branches: [signed-windows]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: trc-public-release
+jobs:
+  release:
+    if: github.ref == 'refs/heads/signed-windows'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify both packages and publish together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          tag=$(cat build-tag)
+          [[ "$tag" =~ ^windows-[a-f0-9]{40}$ ]]
+          version=$(jq -r .version TRC-Current.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh api repos/$GITHUB_REPOSITORY/branches/signed-windows --jq .commit.sha)" = "$GITHUB_SHA"
+          cat >notes.md <<'NOTES'
+          [Download the current Windows build](https://github.com/MateeTheGod/TRC-Engine/releases/latest/download/TRC-Engine-Current-x64.zip)
+
+          Existing users can choose **Update TRC Engine + Content** with the game closed. Older installations first receive a compatibility update. After the restart, check again for the current build. No reinstall is needed for versions with the app updater.
+
+          Keep your data folder. The files named TRC-Content.json and TRC-Engine-Windows-x64.zip are reserved for the older updater.
+          NOTES
+          gh release create "$tag" --target "$GITHUB_SHA" --latest --title "TRC Engine v$version ? Windows build $GITHUB_RUN_NUMBER" --notes-file notes.md TRC-Current.json TRC-Engine-Current-x64.zip TRC-Content.json TRC-Engine-Windows-x64.zip
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = "$tag"
+          gh release download "$tag" --dir verify
+          (cd verify && sha256sum -c ../SHA256SUMS)
